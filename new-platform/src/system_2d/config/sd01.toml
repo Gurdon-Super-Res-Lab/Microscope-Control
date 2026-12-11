@@ -1,0 +1,167 @@
+# 2D spinning-disk system (DNA-PAINT), factory configuration.
+# Translated from the LabVIEW config "DNA Paint" (Line Scanning SMS.txt). Line-scanning
+# hardware (DAQmx AO ramp) is decommissioned and left out.
+#
+# TO CONFIRM on the rig (marked "TODO"): USB serial numbers for every serial device
+# (only the spinning-disk box was plugged in on 11 Dec), laser max powers, and the
+# number of filter-wheel positions.
+
+[system]
+name = "sd01"
+package = "system_2d"
+simulate = true          # override with --real once drivers are in
+heartbeat_s = 5.0
+
+# ---------------------------------------------------------------- controllers
+[controllers.aotf]
+driver = "gh.octal_aotf"           # G&H Octal Channel, AotfLibrary.dll, index 0
+settings = { index = 0 }
+
+[controllers.disk_box]
+driver = "crestoptics.sdccb"
+port = { usb_serial = "AL03NHP5A", baudrate = 9600 }   # FTDI, was COM16
+
+[controllers.ix83]
+driver = "olympus.ix83"
+settings = { helper_exe = 'C:\Users\George Sirinakis\Documents\IX83NetworkControl\x64\Release\IX83NetworkControl.exe' }
+
+# ---------------------------------------------------------------- cameras
+[devices.camera]
+driver = "hamamatsu.dcam"
+role = "Primary"
+settings = { index = 0, sensor_pixels = [2048, 2048] }
+
+[devices.drift_camera]
+driver = "ids.ueye"
+role = "Drift correction"
+settings = { index = 4, sensor_pixels = [1280, 1024] }
+
+[devices.overview_camera]
+driver = "ids.ueye"
+role = "Overview"
+settings = { index = 3, sensor_pixels = [1280, 1024] }
+
+# ---------------------------------------------------------------- stages
+[devices.xy]
+driver = "marzhauser.tango"
+role = "Sample XY"
+port = { port = "COM15" }          # TODO usb_serial
+
+[devices.z]
+driver = "mcl.madlib"
+role = "Sample Z"
+settings = { limits_um = [0.0, 300.0] }
+
+[devices.focus]
+driver = "olympus.ix83.focus"
+role = "Objective Z"
+controller = "ix83"
+
+# ---------------------------------------------------------------- lasers
+[devices.laser_405]
+driver = "coherent.obis"
+role = "405 nm Excitation"
+port = { port = "COM19" }          # TODO usb_serial
+settings = { wavelength_nm = 405, max_power_mw = 100 }   # TODO max power
+
+[devices.laser_488]
+driver = "coherent.obis"
+role = "488 nm Excitation"
+port = { port = "COM6" }           # TODO usb_serial
+settings = { wavelength_nm = 488, max_power_mw = 150 }   # TODO max power
+
+[devices.laser_546]
+driver = "mpb.vfl"
+role = "546 nm Excitation"
+port = { port = "COM9" }           # TODO usb_serial
+settings = { wavelength_nm = 546, max_power_mw = 1000 }  # TODO max power
+
+[devices.laser_560]
+driver = "mpb.vfl"
+role = "560 nm Excitation"
+port = { port = "COM11" }          # TODO usb_serial
+settings = { wavelength_nm = 560, max_power_mw = 1000 }  # TODO max power
+
+[devices.laser_642]
+driver = "mpb.vfl"
+role = "642 nm Excitation"
+port = { port = "COM8" }           # TODO usb_serial
+settings = { wavelength_nm = 642, max_power_mw = 1000 }  # TODO max power
+
+# AOTF channels (from AOTF Config.json)
+[devices.aotf_642]
+driver = "gh.octal_aotf.channel"
+controller = "aotf"
+settings = { channel = 0, wavelength_nm = 642, frequency_mhz = 86.1305, max_power = 4587 }
+
+[devices.aotf_560]
+driver = "gh.octal_aotf.channel"
+controller = "aotf"
+settings = { channel = 1, wavelength_nm = 560, frequency_mhz = 102.1974, max_power = 4587 }
+
+[devices.aotf_546]
+driver = "gh.octal_aotf.channel"
+controller = "aotf"
+settings = { channel = 2, wavelength_nm = 546, frequency_mhz = 105.6473, max_power = 4751 }
+
+# ---------------------------------------------------------------- light path
+[devices.filter_wheel]
+driver = "thorlabs.fw102c"
+role = "Emission filter wheel"
+port = { port = "COM17" }          # TODO usb_serial
+settings = { num_positions = 6, position_names = ["GFP (525/50)", "Orange (590/50)", "Light Red (600/40)", "SF 569/25", "SF 577/25", "Empty"] }
+
+[devices.disk]
+driver = "crestoptics.sdccb.disk"
+role = "Spinning disk position"
+controller = "disk_box"
+
+[devices.disk_motor]
+driver = "crestoptics.sdccb.motor"
+role = "Spinning disk motor"
+controller = "disk_box"
+
+[devices.dichroic]
+driver = "crestoptics.sdccb.dichroic"
+role = "Dichroic"
+controller = "disk_box"
+
+[devices.disk_filter]
+driver = "crestoptics.sdccb.filter"
+role = "Disk emission filter"
+controller = "disk_box"
+
+[devices.objective]
+driver = "olympus.ix83.objective"
+role = "Objective"
+controller = "ix83"
+
+[devices.port]
+driver = "olympus.ix83.port"
+role = "Output port"
+controller = "ix83"
+
+# ---------------------------------------------------------------- laser lines
+[lines.405]
+laser = "laser_405"
+
+[lines.488]
+laser = "laser_488"
+
+[lines.546]
+laser = "laser_546"
+modulator = "aotf_546"
+
+[lines.560]
+laser = "laser_560"
+modulator = "aotf_560"
+
+[lines.642]
+laser = "laser_642"
+modulator = "aotf_642"
+
+# ---------------------------------------------------------------- user-resettable defaults
+[defaults]
+exposure_s = 0.1
+frames_per_segment = 2000
+drift_check_interval_s = 300

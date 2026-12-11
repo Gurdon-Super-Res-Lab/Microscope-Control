@@ -1,0 +1,63 @@
+# 2D system (sd01): build plan and status
+
+Follows the agreed design in `LabVIEW-Catalog/catalog/10-architecture-proposal.md`.
+This folder holds the shared core (`microscope_core`) and the 2D package (`system_2d`).
+Later systems (`system_opm`, `system_sted`) are added beside them.
+
+## What exists now (first increment, 11 Dec 2026)
+
+| Part | Where | State |
+|---|---|---|
+| Device interfaces (Camera, XY/Z stage, Laser, modulator channel, position device, switch, controller) | `microscope_core/devices/interfaces.py` | done |
+| Device actors: one thread per hardware connection, call timeouts, heartbeat health | `devices/actor.py` | done |
+| Laser lines ("the 642" = laser + AOTF channel) with power limits | `devices/lines.py` | done |
+| Driver registry, simulated twin for every 2D driver, fault injection | `drivers/` | done (sims only) |
+| Config: TOML schema validated at start-up, user defaults with reset to factory, ports by USB serial | `config/` | done |
+| Lab file layout, metadata v2, manifest, write order, read-only at end | `data/` | done |
+| Experiment plans as data, built-in steps, runner with pause/abort, checkpoint + resume after crash, skip-position on error with light off | `experiments/` | done |
+| Hardware server API (ZeroMQ commands + event stream) and client | `server/rpc.py` | done |
+| 2D factory config translated from LabVIEW "DNA Paint" | `system_2d/config/sd01.toml` | done, values to confirm |
+| Tests (16), all against the simulated system | `tests/` | passing |
+
+Run the simulated server:
+
+```
+.venv\Scripts\python -m system_2d --dev-identity D:\TestData
+```
+
+## Choices made (easy to change)
+
+- **IPC: ZeroMQ** (pyzmq BSD, libzmq MPL-2.0) with JSON messages. Simple, no code generation, fine for commands.
+  Live images will go through a shared-memory ring buffer, not the socket.
+- **Instrument code `sd01`** for the 2D system, from the lab standard's examples.
+- **One actor per connection**, not per device: the AOTF, the CrestOptics box and the IX83 each have several
+  channel devices on one connection, and they share that connection's thread.
+- **Pause** acts between steps. A 2–4 h DNA-PAINT acquisition is not paused mid-way; **abort** stops it and the
+  dataset ends `complete` (a deliberate stop, as the standard says).
+- **Three positions failing in a row aborts the run** (hardware is probably down); a single failure skips the
+  position, with all light off first.
+- Non-Hamamatsu cameras write BigTIFF segments (`_0001.tif`). The Orca will write DCIMG through DCAM itself.
+- Lasers with an AOTF stay emitting behind a closed AOTF between steps (MPB lasers need time to stabilise);
+  `lines_off` with `emission_off = true` switches them off.
+
+## Next steps
+
+1. **Native drivers**, each checked against the vendor manual before writing (termination, baud, syntax, errors):
+   OBIS (SCPI serial), MPB VFL (serial), FW102C (serial protocol, so no DLL), CrestOptics SDCCB (serial),
+   G&H Octal AOTF (`AotfLibrary.dll` via ctypes), MCL ZL300 (`Madlib.dll`), Märzhäuser Tango (`Tango_DLL`),
+   IX83 (TCP to `IX83NetworkControl.exe`), IDS uEye (IDS SDK), Hamamatsu Orca (DCAM-API via ctypes, DCIMG recorder).
+   Order: the ones that can be tested safely first (filter wheel, disk box, stages), lasers after, cameras last.
+2. **MCP server** as a client of the hardware server (read tools, action tools with limits, plan tools).
+3. **Live view**: shared-memory frame ring + image panel.
+4. **UI** in the lab style, following the mockup, with the lab sample-entry window.
+5. **Drift correction** redesign (with Edward), as a pluggable step on the drift camera.
+6. Alerts (email/Slack) on run failure.
+
+## To confirm on the rig
+
+- USB serial numbers of the lasers, filter wheel and stage (only the disk box, FTDI `AL03NHP5A`, was plugged in on
+  11 Dec; the rest still use the old COM numbers in `sd01.toml`).
+- Laser maximum powers, and the number of filter-wheel positions (FW102C = 6; the LabVIEW list has 10 names).
+- `C:\ProgramData\LabImageCatalog\instrument.json` and the user files don't exist on this PC yet; the server
+  refuses to acquire without them (use `--dev-identity` until then). The format of `active_user.json` is assumed
+  to carry `id`, `code` and `name`; to check against ImageDBviewer `sample_entry/users.py`.

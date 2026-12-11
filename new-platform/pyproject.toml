@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "microscope-control"
+version = "0.1.0"
+description = "Lab microscope control: shared core plus per-system packages"
+requires-python = ">=3.12"
+# Commercial-friendly licences only (MIT/BSD/Apache, LGPL used unmodified).
+dependencies = [
+  "numpy",        # BSD-3
+  "pydantic>=2",  # MIT
+  "pyzmq",        # BSD-3 (libzmq MPL-2.0)
+  "pyserial",     # BSD-3
+  "tifffile",     # BSD-3
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+sd-server = "system_2d.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+system_2d = ["config/*.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
