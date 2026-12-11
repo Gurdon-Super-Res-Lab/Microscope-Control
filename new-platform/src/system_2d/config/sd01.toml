@@ -160,6 +160,33 @@ modulator = "aotf_560"
 laser = "laser_642"
 modulator = "aotf_642"
 
+# ---------------------------------------------------------------- channel presets
+# EXAMPLES to confirm with Edward: which emission filter goes with each line, disk/dichroic
+# position names, usual powers. Users can edit their own copies in the GUI.
+[channels."642 DNA-PAINT"]
+line = "642"
+percent = 50
+positions = { filter_wheel = "Light Red (600/40)" }
+switches = { disk_motor = true }
+camera = "camera"
+exposure_s = 0.1
+
+[channels."560"]
+line = "560"
+percent = 30
+positions = { filter_wheel = "Orange (590/50)" }
+switches = { disk_motor = true }
+camera = "camera"
+exposure_s = 0.1
+
+[channels."488"]
+line = "488"
+power_mw = 10
+positions = { filter_wheel = "GFP (525/50)" }
+switches = { disk_motor = true }
+camera = "camera"
+exposure_s = 0.1
+
 # ---------------------------------------------------------------- user-resettable defaults
 [defaults]
 exposure_s = 0.1

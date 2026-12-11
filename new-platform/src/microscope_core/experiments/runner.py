@@ -1,19 +1,24 @@
 """Experiment runner. Runs inside the hardware server, never in the GUI.
 
 - One run at a time, on its own thread.
-- Pause takes effect between steps; abort also stops an acquisition in progress
-  (that dataset ends ``complete``, as a deliberate early stop).
+- Controls: pause after the current step or after the current position; skip the
+  current position; stop safely (resumable later); abort (final).
+  Skip, stop and abort also end an acquisition in progress; that dataset ends
+  ``complete`` (a deliberate early stop, as the lab standard says).
 - Checkpoints after every step to ``<state_dir>/runs/<run_id>/run.json``. After a crash
   or power cut, ``resume(run_id)`` continues at the first unfinished step; a dataset
   that was mid-write is marked ``aborted`` and its step is run again in a new folder.
 - On a step error: all light off, log, then skip the position or abort (plan's choice).
-  Three positions failing in a row aborts the run: the hardware is probably down.
-- Device health (heartbeat) is checked before every step.
+  Three positions failing in a row ends the run: the hardware is probably down.
+- Device health (heartbeat) is checked before every step; free disk space before the
+  run starts (whole plan) and before every acquisition.
+- Everything that happens is published to listeners (GUI, MCP) as events.
 """
 from __future__ import annotations
 
 import json
 import logging
+import shutil
 import threading
 import time
 import traceback
@@ -26,14 +31,20 @@ from ..data.atomic import write_json_atomic
 from ..data.metadata import update_metadata_file
 from . import steps as _builtin_steps  # noqa: F401  (registers step types)
 from .plan import Experiment, validate_plan
+from .steps import Acquire
 
 log = logging.getLogger(__name__)
 
 MAX_CONSECUTIVE_POSITION_FAILURES = 3
+FINAL_STATES = ("finished", "aborted", "failed")
 
 
 class RunError(RuntimeError):
     pass
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 class _Context:
@@ -45,45 +56,80 @@ class _Context:
         self._run = run
 
     def stop_requested(self) -> bool:
-        return self._run.abort.is_set()
+        """True when the current step should end early (skip, stop or abort)."""
+        r = self._run
+        return r.abort.is_set() or r.stop.is_set() or r.skip.is_set()
 
     def event(self, kind: str, **data: Any) -> None:
         self._run.event(kind, **data)
+
+    def publish(self, kind: str, **data: Any) -> None:
+        """Stream data that isn't logged, e.g. drift samples or localisation counts."""
+        self._runner._notify(kind, run_id=self._run.id, **data)
 
     def progress(self, **data: Any) -> None:
         self._run.step_progress = data
         self._runner._notify("progress", run_id=self._run.id, **data)
 
+    def frame(self, camera: str, number: int, img: Any) -> None:
+        """Offer a frame to live view (the server rate-limits it)."""
+        sink = self._runner.frame_sink
+        if sink is not None:
+            try:
+                sink(camera, number, img)
+            except Exception:  # noqa: BLE001 - display must never stop an acquisition
+                log.exception("frame sink failed")
+
+    def sample(self) -> dict[str, Any]:
+        pos = self._run.current_position()
+        if pos is not None and pos.sample is not None:
+            return pos.sample
+        return self.experiment.sample
+
     def run_info(self) -> dict[str, Any]:
+        pos = self._run.current_position()
         return {"run_id": self._run.id, "position_index": self._run.position_index,
-                "step_index": self._run.step_index}
+                "position_name": pos.name if pos else None, "step_index": self._run.step_index}
 
     def plan_dict(self) -> dict[str, Any]:
         return self._run.experiment.model_dump()
 
 
 class _Run:
-    def __init__(self, run_id: str, experiment: Experiment, folder: Path) -> None:
+    def __init__(self, run_id: str, experiment: Experiment, folder: Path,
+                 notify: Callable[..., None]) -> None:
         self.id = run_id
         self.experiment = experiment
         self.folder = folder
+        self._notify = notify
         self.state = "queued"
         self.position_index = 0
         self.step_index = 0
         self.failed_positions: list[dict[str, Any]] = []
-        self.started_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        self.skipped_positions: list[int] = []
+        self.position_durations: list[float] = []
+        self.position_started: float | None = None
+        self.started_at = _now()
         self.finished_at: str | None = None
         self.error: str | None = None
         self.step_progress: dict[str, Any] = {}
-        self.pause = threading.Event()
+        self.pause_mode: str | None = None          # None | "step" | "position"
+        self.resume_evt = threading.Event()
+        self.skip = threading.Event()
+        self.stop = threading.Event()
         self.abort = threading.Event()
         self._events = folder / "events.jsonl"
+
+    def current_position(self):
+        p = self.experiment.positions
+        return p[self.position_index] if self.position_index < len(p) else None
 
     def event(self, kind: str, **data: Any) -> None:
         rec = {"t": datetime.now().astimezone().isoformat(timespec="milliseconds"), "event": kind, **data}
         with open(self._events, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
         log.info("run %s: %s %s", self.id, kind, data)
+        self._notify("log", run_id=self.id, **rec)
 
     def events(self) -> list[dict[str, Any]]:
         if not self._events.exists():
@@ -94,16 +140,52 @@ class _Run:
         write_json_atomic(self.folder / "run.json", {
             "run_id": self.id, "state": self.state, "plan": self.experiment.model_dump(),
             "position_index": self.position_index, "step_index": self.step_index,
-            "failed_positions": self.failed_positions, "started_at": self.started_at,
+            "failed_positions": self.failed_positions, "skipped_positions": self.skipped_positions,
+            "position_durations": self.position_durations, "started_at": self.started_at,
             "finished_at": self.finished_at, "error": self.error})
 
-    def summary(self) -> dict[str, Any]:
+    # -- progress for the GUI ----------------------------------------------------------
+    def estimates(self) -> dict[str, Any]:
+        steps = self.experiment.steps()
+        planned = sum(s.estimate_s() for s in steps)
+        per_pos = (sum(self.position_durations) / len(self.position_durations)
+                   if self.position_durations else planned)
         n_pos = max(1, len(self.experiment.positions))
-        return {"run_id": self.id, "name": self.experiment.name, "state": self.state,
-                "position_index": self.position_index, "positions": n_pos,
-                "step_index": self.step_index, "steps": len(self.experiment.per_position),
+        done_here = sum(s.estimate_s() for s in steps[:self.step_index])
+        elapsed_here = time.monotonic() - self.position_started if self.position_started else 0.0
+        remaining_here = max(0.0, max(per_pos - elapsed_here, planned - done_here))
+        remaining_positions = max(0, n_pos - self.position_index - 1)
+        return {"eta_position_s": remaining_here,
+                "eta_run_s": remaining_here + remaining_positions * per_pos,
+                "position_estimate_s": per_pos}
+
+    def summary(self) -> dict[str, Any]:
+        exp = self.experiment
+        steps = exp.steps()
+        positions = []
+        for i, p in enumerate(exp.positions):
+            if i in [f["index"] for f in self.failed_positions]:
+                st = "failed"
+            elif i in self.skipped_positions:
+                st = "skipped"
+            elif i < self.position_index:
+                st = "done"
+            elif i == self.position_index and self.state not in FINAL_STATES:
+                st = "current"
+            else:
+                st = "pending"
+            positions.append({"index": i, "name": p.name, "state": st,
+                              "sample_info": p.sample is not None or bool(exp.sample)})
+        step_states = [{"index": i, "type": s.type,
+                        "state": "done" if i < self.step_index else
+                        ("running" if i == self.step_index and self.state == "running" else "pending")}
+                       for i, s in enumerate(steps)]
+        return {"run_id": self.id, "name": exp.name, "state": self.state,
+                "pause_mode": self.pause_mode, "position_index": self.position_index,
+                "positions": positions, "step_index": self.step_index, "steps": step_states,
                 "failed_positions": self.failed_positions, "step_progress": self.step_progress,
-                "started_at": self.started_at, "finished_at": self.finished_at, "error": self.error}
+                "started_at": self.started_at, "finished_at": self.finished_at, "error": self.error,
+                **self.estimates()}
 
 
 class Runner:
@@ -120,50 +202,95 @@ class Runner:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self.listeners: list[Callable[[str, dict[str, Any]], None]] = []
+        self.frame_sink: Callable[[str, int, Any], None] | None = None
 
     # -- public API --------------------------------------------------------------
+    def disk_check(self, plan: dict[str, Any] | Experiment) -> dict[str, Any]:
+        """Bytes the plan will write vs free space on the data drive."""
+        exp = plan if isinstance(plan, Experiment) else validate_plan(plan)
+        instrument, _user = self.identity()
+        per_position = 0
+        for step in exp.steps():
+            if isinstance(step, Acquire):
+                roi = self.hw[step.camera].get_roi()
+                per_position += step.frames * roi.width * roi.height * 2
+        needed = per_position * max(1, len(exp.positions))
+        probe = Path(instrument["data_root"])
+        while not probe.exists():
+            probe = probe.parent
+        free = shutil.disk_usage(probe).free
+        return {"needed_bytes": needed, "free_bytes": free, "ok": free >= needed * 1.1}
+
     def start(self, plan: dict[str, Any] | Experiment) -> str:
         exp = plan if isinstance(plan, Experiment) else validate_plan(plan)
         self.identity()  # refuse now, not at the first acquisition, if nobody is logged in
+        disk = self.disk_check(exp)
+        if not disk["ok"]:
+            raise RunError(f"not enough disk space: run needs {disk['needed_bytes'] / 1e9:.1f} GB "
+                           f"(+10 %), {disk['free_bytes'] / 1e9:.1f} GB free")
         run_id = datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         folder = self.runs_dir / run_id
         folder.mkdir(parents=True)
-        return self._launch(_Run(run_id, exp, folder))
+        return self._launch(_Run(run_id, exp, folder, self._notify))
 
     def resume(self, run_id: str) -> str:
-        """Continue an interrupted run from its last checkpoint."""
+        """Continue an interrupted or stopped run from its last checkpoint."""
         folder = self.runs_dir / run_id
         data = json.loads((folder / "run.json").read_text(encoding="utf-8"))
-        if data["state"] in ("finished", "aborted"):
+        if data["state"] in FINAL_STATES:
             raise RunError(f"run {run_id} already {data['state']}")
-        run = _Run(run_id, validate_plan(data["plan"]), folder)
+        run = _Run(run_id, validate_plan(data["plan"]), folder, self._notify)
         run.position_index, run.step_index = data["position_index"], data["step_index"]
         run.failed_positions, run.started_at = data["failed_positions"], data["started_at"]
+        run.skipped_positions = data.get("skipped_positions", [])
+        run.position_durations = data.get("position_durations", [])
         self._close_orphan_datasets(run)
         run.event("resumed", position_index=run.position_index, step_index=run.step_index)
         return self._launch(run)
 
-    def interrupted_runs(self) -> list[dict[str, Any]]:
+    def resumable_runs(self) -> list[dict[str, Any]]:
         out = []
         for f in sorted(self.runs_dir.glob("*/run.json")):
             data = json.loads(f.read_text(encoding="utf-8"))
-            if data["state"] in ("queued", "running", "paused", "stopping") and \
-                    not (self.current and self.current.id == data["run_id"]):
+            if data["state"] not in FINAL_STATES and \
+                    not (self.current and self.current.id == data["run_id"] and self.is_running()):
                 out.append({k: data[k] for k in ("run_id", "state", "position_index", "step_index")})
         return out
 
-    def pause(self) -> None:
+    interrupted_runs = resumable_runs
+
+    def is_running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
+
+    def pause(self, after: str = "step") -> None:
+        """Pause after the current step, or after the current position."""
+        if after not in ("step", "position"):
+            raise ValueError("after must be 'step' or 'position'")
         if self.current:
-            self.current.pause.set()
+            self.current.pause_mode = after
+            self.current.resume_evt.clear()
+            self._notify("state", **self.current.summary())
 
     def resume_paused(self) -> None:
         if self.current:
-            self.current.pause.clear()
+            self.current.pause_mode = None
+            self.current.resume_evt.set()
+
+    def skip_position(self) -> None:
+        if self.current:
+            self.current.skip.set()
+            self.current.resume_evt.set()
+
+    def stop(self) -> None:
+        """Stop safely; the run can be resumed later at the step it stopped in."""
+        if self.current:
+            self.current.stop.set()
+            self.current.resume_evt.set()
 
     def abort(self) -> None:
         if self.current:
             self.current.abort.set()
-            self.current.pause.clear()
+            self.current.resume_evt.set()
 
     def status(self) -> dict[str, Any] | None:
         return self.current.summary() if self.current else None
@@ -177,7 +304,7 @@ class Runner:
     # -- internals -----------------------------------------------------------------
     def _launch(self, run: _Run) -> str:
         with self._lock:
-            if self._thread and self._thread.is_alive():
+            if self.is_running():
                 raise RunError(f"run {self.current.id} is still running")  # type: ignore[union-attr]
             self.current = run
             run.state = "running"
@@ -199,6 +326,12 @@ class Runner:
         run.checkpoint()
         self._notify("state", **run.summary())
 
+    def _finish(self, run: _Run, state: str, event: str, **data: Any) -> None:
+        if state != "stopped":
+            run.finished_at = _now()
+        run.event(event, **data)
+        self._set_state(run, state)
+
     def _execute(self, run: _Run) -> None:
         ctx = _Context(self, run)
         exp = run.experiment
@@ -206,31 +339,39 @@ class Runner:
         steps = exp.steps()
         consecutive_failures = 0
         run.event("run_started", positions=len(positions), steps=len(steps))
+        self._notify("state", **run.summary())
         try:
             while run.position_index < len(positions):
                 pos = positions[run.position_index]
+                run.position_started = time.monotonic()
+                run.skip.clear()
                 try:
                     if run.step_index == 0 and pos is not None:
                         self._check_health()
                         self._move_to(pos)
                         run.event("at_position", index=run.position_index, name=pos.name)
                     while run.step_index < len(steps):
-                        self._wait_if_paused(run)
-                        if run.abort.is_set():
-                            raise _Aborted()
+                        self._boundary(run, "step")
+                        if run.skip.is_set():
+                            raise _Skip()
                         self._check_health()
                         step = steps[run.step_index]
                         run.event("step_started", position=run.position_index, step=run.step_index,
                                   type=step.type)
-                        self._notify("step", run_id=run.id, position=run.position_index,
-                                     step=run.step_index, type=step.type)
+                        self._notify("state", **run.summary())
                         step.run(ctx)
-                        if run.abort.is_set():
-                            raise _Aborted()
+                        self._raise_if_ended(run)
+                        if run.skip.is_set():
+                            raise _Skip()
                         run.step_index += 1
                         run.checkpoint()
                     consecutive_failures = 0
-                except _Aborted:
+                    run.position_durations.append(time.monotonic() - run.position_started)
+                except _Skip:
+                    self.hw.all_light_off()
+                    run.skipped_positions.append(run.position_index)
+                    run.event("position_skipped", index=run.position_index)
+                except (_Stopped, _Aborted):
                     raise
                 except Exception as exc:  # noqa: BLE001 - every failure is handled here
                     failed = self.hw.all_light_off()
@@ -245,31 +386,41 @@ class Runner:
                 run.position_index += 1
                 run.step_index = 0
                 run.checkpoint()
-            run.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
-            run.event("run_finished", failed_positions=len(run.failed_positions))
-            self._set_state(run, "finished")
+                if run.position_index < len(positions):
+                    self._boundary(run, "position")
+            self._finish(run, "finished", "run_finished", failed_positions=len(run.failed_positions))
+        except _Stopped:
+            self.hw.all_light_off()
+            self._finish(run, "stopped", "run_stopped", position_index=run.position_index,
+                         step_index=run.step_index)
         except _Aborted:
             self.hw.all_light_off()
-            run.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
-            run.event("run_aborted_by_user")
-            self._set_state(run, "aborted")
+            self._finish(run, "aborted", "run_aborted_by_user")
         except _Failed:
-            run.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
-            run.event("run_failed", error=run.error)
-            self._set_state(run, "failed")
+            self._finish(run, "failed", "run_failed", error=run.error)
         except BaseException as exc:  # noqa: BLE001 - last line of defence
             self.hw.all_light_off()
             run.error = f"runner crashed: {exc}"
-            run.event("runner_crashed", error=str(exc), trace=traceback.format_exc())
-            self._set_state(run, "failed")
+            self._finish(run, "failed", "runner_crashed", error=str(exc), trace=traceback.format_exc())
 
-    def _wait_if_paused(self, run: _Run) -> None:
-        if not run.pause.is_set():
+    def _raise_if_ended(self, run: _Run) -> None:
+        if run.abort.is_set():
+            raise _Aborted()
+        if run.stop.is_set():
+            raise _Stopped()
+
+    def _boundary(self, run: _Run, kind: str) -> None:
+        """Called between steps ("step") and between positions ("position")."""
+        self._raise_if_ended(run)
+        if run.pause_mode is None or (kind == "step" and run.pause_mode == "position"):
             return
+        self.hw.all_light_off()
         self._set_state(run, "paused")
-        run.event("paused")
-        while run.pause.is_set() and not run.abort.is_set():
-            time.sleep(0.1)
+        run.event("paused", at=kind)
+        while not run.resume_evt.wait(0.2):
+            pass
+        run.resume_evt.clear()
+        self._raise_if_ended(run)
         run.event("resumed_from_pause")
         self._set_state(run, "running")
 
@@ -297,6 +448,14 @@ class Runner:
             if md.exists():
                 update_metadata_file(md, {"status": "aborted"})
                 run.event("orphan_dataset_marked_aborted", image=image)
+
+
+class _Skip(Exception):
+    pass
+
+
+class _Stopped(Exception):
+    pass
 
 
 class _Aborted(Exception):

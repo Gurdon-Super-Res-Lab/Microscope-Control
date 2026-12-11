@@ -28,6 +28,8 @@ class Position(BaseModel):
     x_um: float
     y_um: float
     z_um: float | None = None
+    #: sample section from the lab sample-entry window; overrides the experiment's sample
+    sample: dict[str, Any] | None = None
 
 
 class Experiment(BaseModel):

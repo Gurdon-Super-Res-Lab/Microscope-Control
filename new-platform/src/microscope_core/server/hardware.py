@@ -6,8 +6,9 @@ from typing import Any
 
 from ..config.schema import SystemConfig
 from ..devices.actor import DeviceActor, DeviceProxy
-from ..devices.interfaces import (Camera, Laser, LightModulatorChannel, PositionDevice, XYStage,
-                                  ZStage)
+from ..devices.interfaces import (Camera, Laser, LightModulatorChannel, PositionDevice, Shutter,
+                                  XYStage, ZStage)
+from ..devices.channels import ChannelStore
 from ..devices.lines import LaserLine
 from ..drivers import driver_class
 
@@ -57,6 +58,9 @@ class Hardware:
         for actor in self.actors.values():
             log.info("connecting %s", actor.name)
             actor.start()
+        sysc = self.config.system
+        self.channels = ChannelStore(self, self.config.channels,
+                                     sysc.state_dir / sysc.name / "channels.json")
 
     def stop(self) -> None:
         self.all_light_off()
@@ -79,13 +83,18 @@ class Hardware:
     # -- safety --------------------------------------------------------------------
     def all_light_off(self) -> list[str]:
         """Blank every modulator and switch off every laser. Never raises; returns failures."""
+        # Queued ahead of every other command, sent to all devices at once, then awaited.
+        pending = []
+        for p in self.of_kind(LightModulatorChannel) + self.of_kind(Laser) + self.of_kind(Shutter):
+            pending.append((p.name, p._actor.submit(getattr(p._actor.devices[p.name], "safe_state"),
+                                                    urgent=True)))
         failed = []
-        for p in self.of_kind(LightModulatorChannel) + self.of_kind(Laser):
+        for name, fut in pending:
             try:
-                p.safe_state(timeout_s=10)
+                fut.result(timeout=10)
             except Exception as exc:  # noqa: BLE001 - try every device
-                log.error("safe_state failed for %s: %s", p.name, exc)
-                failed.append(p.name)
+                log.error("safe_state failed for %s: %s", name, exc)
+                failed.append(name)
         return failed
 
     def health(self) -> dict[str, dict[str, Any]]:

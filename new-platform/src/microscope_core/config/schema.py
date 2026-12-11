@@ -67,6 +67,8 @@ class SystemConfig(_Strict):
     controllers: dict[str, ControllerSpec] = {}
     devices: dict[str, DeviceSpec] = {}
     lines: dict[str, LineSpec] = {}
+    #: Factory channel presets (see devices/channels.py); users may edit their own copy.
+    channels: dict[str, dict[str, Any]] = {}
     #: Factory defaults users may override (and reset). Free-form per system.
     defaults: dict[str, Any] = {}
 

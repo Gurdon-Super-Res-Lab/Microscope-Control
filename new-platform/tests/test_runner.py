@@ -115,3 +115,70 @@ def test_bad_plan_rejected_before_start(hw, tmp_path, identity):
     r = make_runner(hw, tmp_path, identity)
     with pytest.raises(ValueError):
         r.start(dict(PLAN, per_position=[{"type": "teleport"}]))
+
+
+def _slow_plan(n_pos=3, frames=30):
+    return {"positions": [{"name": f"p{i}", "x_um": i, "y_um": 0} for i in range(n_pos)],
+            "per_position": [{"type": "set_channel", "channel": "642 DNA-PAINT"},
+                             {"type": "acquire", "camera": "camera", "frames": frames,
+                              "exposure_s": 0.1, "frames_per_segment": 1000},
+                             {"type": "lines_off"}]}
+
+
+def _wait_state(r, state, timeout=20):
+    end = time.time() + timeout
+    while time.time() < end:
+        if (r.status() or {}).get("state") == state:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_pause_after_position_then_continue(hw, tmp_path, identity):
+    r = make_runner(hw, tmp_path, identity)
+    r.start(_slow_plan())
+    r.pause(after="position")
+    assert _wait_state(r, "paused")
+    st = r.status()
+    assert st["position_index"] == 1 and st["positions"][0]["state"] == "done"
+    assert not hw["aotf_642"].get_on()          # light off while paused
+    r.resume_paused()
+    assert r.wait(60) and r.status()["state"] == "finished"
+
+
+def test_skip_position(hw, tmp_path, identity):
+    r = make_runner(hw, tmp_path, identity)
+    r.start(_slow_plan(n_pos=2, frames=100000))
+    time.sleep(0.5)
+    r.skip_position()
+    time.sleep(0.5)
+    r.skip_position()
+    assert r.wait(30)
+    st = r.status()
+    assert st["state"] == "finished" and [p["state"] for p in st["positions"]] == ["skipped", "skipped"]
+
+
+def test_stop_is_resumable(hw, tmp_path, identity):
+    r = make_runner(hw, tmp_path, identity)
+    run_id = r.start(_slow_plan(n_pos=2, frames=100000))
+    time.sleep(0.5)
+    r.stop()
+    assert r.wait(30) and r.status()["state"] == "stopped"
+    assert [x["run_id"] for x in r.resumable_runs()] == [run_id]
+    r.resume(run_id)
+    time.sleep(0.3)
+    r.abort()
+    assert r.wait(30) and r.status()["state"] == "aborted"
+
+
+def test_per_position_sample_and_disk_check(hw, tmp_path, identity):
+    plan = dict(PLAN)
+    plan["positions"] = [dict(PLAN["positions"][0], sample={"organism": "Homo sapiens"})]
+    r = make_runner(hw, tmp_path, identity)
+    dc = r.disk_check(plan)
+    assert dc["ok"] and dc["needed_bytes"] == 25 * 64 * 64 * 2
+    r.start(plan)
+    assert r.wait(60)
+    md = read_json(next(image_folders(tmp_path)[0].glob("*.metadata.json")))
+    assert md["sample"]["organism"] == "Homo sapiens" and md["sample"]["tags"] == []
+    assert r.status()["positions"][0]["sample_info"] is True

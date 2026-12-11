@@ -262,6 +262,14 @@ class Switch(Device):
         return {"on": self.get_on()}
 
 
+class Shutter(Switch):
+    """A light shutter: ``on`` = open. Closed by all-light-off."""
+    kind = "shutter"
+
+    def safe_state(self) -> None:
+        self.set_on(False)
+
+
 class Controller(Device):
     """A shared connection that several channel devices use (AOTF box, disk box, IX83).
 

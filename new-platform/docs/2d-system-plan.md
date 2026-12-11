@@ -17,13 +17,30 @@ Later systems (`system_opm`, `system_sted`) are added beside them.
 | Experiment plans as data, built-in steps, runner with pause/abort, checkpoint + resume after crash, skip-position on error with light off | `experiments/` | done |
 | Hardware server API (ZeroMQ commands + event stream) and client | `server/rpc.py` | done |
 | 2D factory config translated from LabVIEW "DNA Paint" | `system_2d/config/sd01.toml` | done, values to confirm |
-| Tests (16), all against the simulated system | `tests/` | passing |
+| Tests (24), all against the simulated system | `tests/` | passing |
 
 Run the simulated server:
 
 ```
 .venv\Scripts\python -m system_2d --dev-identity D:\TestData
 ```
+
+## Server API for the GUI and MCP
+
+Shaped by the UI thread's list (`ui/gui-server-api-needs.md` in the project files).
+
+| GUI need | How the server provides it | State |
+|---|---|---|
+| State stream, no polling | PUB topics: `tick` (health per connection, light per line, `any_light_on`, stage XY/Z, live camera, run state; sent only on change, checked every 0.5 s), `state` (run summary), `log` (run events), `progress` | done |
+| Channel presets | `[channels.*]` in the system config; ops `channels`, `channel_apply` (whole light path; on any failure all light goes off), `channel_save`, `channel_delete`, `channels_reset`; plan step `set_channel` | done; sd01 channels are examples to confirm |
+| All light off | Separate urgent socket on its own thread, so it is answered even while a slow command runs; each device's command is put at the front of its queue and all are sent at once. Lasers, AOTF channels and shutters | done |
+| Live frames | Shared-memory ring (seqlock, never a torn frame) + `frame` events with frame number and slot; `live_start`/`live_stop`; frames during runs go to the same ring, max 20 fps | done |
+| Localisations / blinks per frame, drift samples | Steps call `ctx.publish("localisations", ...)` / `ctx.publish("drift", ...)`, which go out as events | hook done; data comes with the drift-correction and live-SMLM steps |
+| Run control | `run_pause` (after `step` or `position`, light off while paused), `run_continue`, `run_skip_position`, `run_stop` (resumable with `run_resume`), `run_abort`; `run_status` gives per-position state, per-step state, ETA for the position and the run | done |
+| Positions with sample info | Each position can carry its own `sample` section (from the sample-entry window); status shows `sample_info` per position. Positions are edited in the plan before starting | done |
+| Disk check | `disk_check(plan)` before start; the runner refuses to start if the whole run won't fit (+10 %), and checks again before each acquisition | done |
+
+While a run is in progress the server refuses commands that change hardware (moves, lines, channels, live view); reading is always allowed.
 
 ## Choices made (easy to change)
 

@@ -32,6 +32,16 @@ class SetLine(Step):
 
 
 @register_step
+class SetChannel(Step):
+    """Apply a channel preset (whole light path) by name."""
+    type: Literal["set_channel"] = "set_channel"
+    channel: str
+
+    def run(self, ctx) -> None:
+        ctx.hw.channels.apply(self.channel)
+
+
+@register_step
 class LinesOff(Step):
     type: Literal["lines_off"] = "lines_off"
     emission_off: bool = False
@@ -131,7 +141,7 @@ class Acquire(Step):
             description=self.description or ctx.experiment.description,
             capture={"exposure_s": exposure, "cycles": segments, "frames": self.frames_per_segment,
                      "init_z_um": devices["stage"]["z_um"]},
-            devices=devices, sample=ctx.experiment.sample,
+            devices=devices, sample=ctx.sample(),
             extra={"device_state": ctx.hw.snapshot(), "run": ctx.run_info(), "plan": ctx.plan_dict()})
         writer = AcquisitionWriter(paths, md, segments, cam.device_class.raw_extension,
                                    needed_bytes=self.frames * roi.width * roi.height * 2)
@@ -158,6 +168,7 @@ class Acquire(Step):
                         dropped += number - last_number - 1
                         ctx.event("frames_dropped", missing=number - last_number - 1, at=number)
                     last_number = number
+                    ctx.frame(self.camera, number, img)
                     if tif is None:
                         seg_path = writer.next_segment_path()
                         tif = tifffile.TiffWriter(seg_path, bigtiff=True)

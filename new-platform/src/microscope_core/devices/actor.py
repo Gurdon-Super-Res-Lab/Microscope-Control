@@ -14,6 +14,7 @@ the experiment runner checks before every step.
 from __future__ import annotations
 
 import logging
+import itertools
 import queue
 import threading
 import time
@@ -48,7 +49,9 @@ class DeviceActor:
         self.heartbeat_s = heartbeat_s
         self.default_timeout_s = default_timeout_s
         self.health = Health()
-        self._queue: queue.Queue = queue.Queue()
+        # (priority, sequence, item): urgent calls (all light off) jump the queue
+        self._queue: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = itertools.count()
         self._thread = threading.Thread(target=self._run, name=f"actor:{name}", daemon=True)
         self._started = False
 
@@ -70,7 +73,7 @@ class DeviceActor:
             self.submit(self._disconnect_all).result(timeout=timeout_s)
         except Exception as exc:  # noqa: BLE001 - shutdown must continue
             log.warning("%s: disconnect failed: %s", self.name, exc)
-        self._queue.put(_STOP)
+        self._queue.put((2, next(self._seq), _STOP))
         self._thread.join(timeout_s)
 
     def _disconnect_all(self) -> None:
@@ -81,10 +84,15 @@ class DeviceActor:
                 d.disconnect()
 
     # -- calls -----------------------------------------------------------------
-    def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Future:
+    def submit(self, fn: Callable[..., Any], *args: Any, urgent: bool = False, **kwargs: Any) -> Future:
         fut: Future = Future()
-        self._queue.put((fut, fn, args, kwargs))
+        self._queue.put((0 if urgent else 1, next(self._seq), (fut, fn, args, kwargs)))
         return fut
+
+    def call_urgent(self, device: str, method: str, timeout_s: float = 10.0) -> Any:
+        """Run ahead of everything already queued (used for all-light-off)."""
+        fut = self.submit(getattr(self.devices[device], method), urgent=True)
+        return fut.result(timeout=timeout_s)
 
     def call(self, device: str, method: str, *args: Any, timeout_s: float | None = None,
              **kwargs: Any) -> Any:
@@ -102,7 +110,7 @@ class DeviceActor:
     def _run(self) -> None:
         while True:
             try:
-                item = self._queue.get(timeout=self.heartbeat_s)
+                _prio, _n, item = self._queue.get(timeout=self.heartbeat_s)
             except queue.Empty:
                 self._heartbeat()
                 continue
