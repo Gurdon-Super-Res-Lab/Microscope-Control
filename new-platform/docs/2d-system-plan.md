@@ -77,6 +77,11 @@ While a run is in progress the server refuses commands that change hardware (mov
 | Filter wheel (FW102C) | `drivers/thorlabs_fw102c.py` | all 6 positions tested on the rig, about 1.4 s per step |
 | Sliders (ELL9, ELL6) | `drivers/thorlabs_elliptec.py` | ELL9: all 4 positions tested on the rig, under 1 s; ELL6 has its interface board but no USB yet |
 | Disk box (position, motor) | `drivers/crestoptics_sdccb.py` | all 3 positions and motor on/off tested on the rig, up to 2.6 s |
+| OBIS 405, 488 | `drivers/coherent_obis.py` | identity and state read from the real lasers; emission, power and mode commands not tested on the rig |
+| MPB 546, 560, 642 | `drivers/mpb_vfl.py` | identity and state read from the real lasers; emission and power commands not tested on the rig |
+| AOTF and its channels | `drivers/gh_octal_aotf.py` | identity read from the real box; power and on/off commands not tested on the rig |
+| XY stage (Tango) | `drivers/marzhauser_tango.py` | identity, position and status read; moves not tested on the rig |
+| Z stage | `drivers/mcl_madlib.py` | identity and position read; moves not tested on the rig |
 
 A port error closes the port and the next call reopens it, so an unplugged cable doesn't need a restart.
 
@@ -86,6 +91,15 @@ A port error closes the port and the next call reopens it, so an unplugged cable
 same error in 27 of 1022 commands since 2023, often repeating until the slider was homed or reconnected. The driver now
 clears the old error, and on a sensor error homes and retries once. Two full passes since then worked without needing it,
 so the recovery itself has only been tested against a fake. If it becomes frequent, suspect the slider or its cable.
+
+`tools/check_drivers_2d.py` runs the laser, AOTF and stage drivers read-only.
+
+**Connecting a laser switches its emission off.** For the OBIS lasers that happens before constant power is selected,
+because the other order would light them at their stored set point (50 mW on the 405).
+
+**XY position after power-off.** The Tango restarts at 0,0. The LabVIEW program saves the last position in
+`LastPosition.json` and has code that reads it back at startup. Still to agree for the new software: restore the last
+position, or find the end switches. The config limits only mean something once zero is at the centre of travel.
 
 **Disk box protocol** is in `Documents\Crest Optics` (custom box: disk and motor only). `phD<rpm>` sets the speed (max 15000).
 Never send `pSP...` or `GW`: they change the saved pattern positions.

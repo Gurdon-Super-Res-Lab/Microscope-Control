@@ -22,7 +22,7 @@ heartbeat_s = 5.0
 # ---------------------------------------------------------------- controllers
 [controllers.aotf]
 driver = "gh.octal_aotf"           # G&H Octal Channel, AotfLibrary.dll, index 0
-settings = { index = 0 }
+settings = { index = 0, expected_serial = "14FBD7C60600006B" }
 
 [controllers.disk_box]
 driver = "crestoptics.sdccb"
@@ -48,6 +48,9 @@ settings = { index = 4, expected_serial = "4102764580", sensor_pixels = [1280, 1
 driver = "marzhauser.tango"
 role = "Sample XY"
 port = { port = "COM15" }          # Tango USB controller, Windows device ID MW_02818
+# SCAN IM 120 x 80: travel 120 x 80 mm, zero assumed at the centre. TODO: the controller
+# forgets its position at power-off, so agree how zero is set before relying on these.
+settings = { expected_serial = "151713236", limits_um = [[-60000.0, 60000.0], [-40000.0, 40000.0]] }
 
 [devices.z]
 driver = "mcl.madlib"
