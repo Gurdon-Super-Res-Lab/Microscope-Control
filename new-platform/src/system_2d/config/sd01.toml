@@ -2,11 +2,16 @@
 # Translated from the LabVIEW config "DNA Paint" (Line Scanning SMS.txt). Line-scanning
 # hardware (DAQmx AO ramp) is decommissioned and left out.
 #
-# Ports checked with the rig powered on, 12 Dec 2026. The OBIS and MPB lasers expose no
-# USB serial number (and the three MPB lasers look identical to Windows), so their COM
-# numbers stay for now: the drivers must confirm each laser's wavelength/serial by
-# asking it, and refuse on a mismatch. TO CONFIRM (marked "TODO"): laser max powers,
-# number of filter-wheel positions, slider ND values.
+
+# Identities, limits and ports read from the devices themselves on 12 Dec 2026
+# (tools/probe_2d.py, read-only). The lasers expose no USB serial number, so each
+# entry carries expected_serial: the driver must ask the laser and refuse a mismatch.
+#
+# Fixed optics, not controlled by software (Edward, 12 Dec):
+#   after the detection slider, a Chroma T590lpxr splits the light into two arms:
+#     transmitted: Semrock FF01-600/52-25 (fixed); reflected: the filter wheel.
+#   a second T590lpxr recombines them, shifted, as two images side by side on the Orca.
+#   The mirrors drift, so the two halves need re-registering from time to time.
 
 [system]
 name = "sd01"
@@ -21,7 +26,7 @@ settings = { index = 0 }
 
 [controllers.disk_box]
 driver = "crestoptics.sdccb"
-port = { usb_serial = "AL03NHP5A", baudrate = 9600 }   # FTDI, was COM16
+port = { usb_serial = "AL03NHP5A", baudrate = 115200 }   # FTDI, was COM16
 
 [controllers.ix83]
 driver = "olympus.ix83"
@@ -36,12 +41,7 @@ settings = { index = 0, sensor_pixels = [2048, 2048] }
 [devices.drift_camera]
 driver = "ids.ueye"
 role = "Drift correction"
-settings = { index = 4, sensor_pixels = [1280, 1024] }
-
-[devices.overview_camera]
-driver = "ids.ueye"
-role = "Overview"
-settings = { index = 3, sensor_pixels = [1280, 1024] }
+settings = { index = 4, expected_serial = "4102764580", sensor_pixels = [1280, 1024] }
 
 # ---------------------------------------------------------------- stages
 [devices.xy]
@@ -52,7 +52,7 @@ port = { port = "COM15" }          # Tango USB controller, Windows device ID MW_
 [devices.z]
 driver = "mcl.madlib"
 role = "Sample Z"
-settings = { limits_um = [0.0, 300.0] }
+settings = { limits_um = [0.0, 304.0], expected_serial = 3199, axis = 3 }   # controller reports 304.655 um range
 
 [devices.focus]
 driver = "olympus.ix83.focus"
@@ -64,31 +64,31 @@ controller = "ix83"
 driver = "coherent.obis"
 role = "405 nm Excitation"
 port = { port = "COM19" }          # no USB serial; confirm identity by query
-settings = { wavelength_nm = 405, max_power_mw = 100 }   # TODO max power
+settings = { wavelength_nm = 405, min_power_mw = 0, max_power_mw = 100, expected_serial = "M180202007" }
 
 [devices.laser_488]
 driver = "coherent.obis"
 role = "488 nm Excitation"
 port = { port = "COM6" }           # no USB serial; confirm identity by query
-settings = { wavelength_nm = 488, max_power_mw = 150 }   # TODO max power
+settings = { wavelength_nm = 488, min_power_mw = 1, max_power_mw = 150, expected_serial = "M171220006" }
 
 [devices.laser_546]
 driver = "mpb.vfl"
 role = "546 nm Excitation"
 port = { port = "COM9" }           # no USB serial; confirm identity by query
-settings = { wavelength_nm = 546, max_power_mw = 1000 }  # TODO max power
+settings = { wavelength_nm = 546, min_power_mw = 99.9, max_power_mw = 1000, expected_serial = "2RU-1812-5784" }
 
 [devices.laser_560]
 driver = "mpb.vfl"
 role = "560 nm Excitation"
 port = { port = "COM11" }          # no USB serial; confirm identity by query
-settings = { wavelength_nm = 560, max_power_mw = 1000 }  # TODO max power
+settings = { wavelength_nm = 560, min_power_mw = 199.9, max_power_mw = 1000, expected_serial = "2RU-1812-5792" }
 
 [devices.laser_642]
 driver = "mpb.vfl"
 role = "642 nm Excitation"
 port = { port = "COM8" }           # no USB serial; confirm identity by query
-settings = { wavelength_nm = 642, max_power_mw = 1000 }  # TODO max power
+settings = { wavelength_nm = 642, min_power_mw = 199.9, max_power_mw = 1000, expected_serial = "2RU-1811-5773" }
 
 # AOTF channels (from AOTF Config.json)
 [devices.aotf_642]
@@ -113,34 +113,31 @@ role = "Emission filter wheel"
 port = { usb_serial = "TP01366514" }   # FTDI, was COM17
 settings = { num_positions = 6, position_names = ["GFP (525/50)", "Orange (590/50)", "Light Red (600/40)", "SF 569/25", "SF 577/25", "Empty"] }
 
-# Thorlabs ELL9 4-position slider in the excitation path: laser clean-up filter in
-# position 1, ND filters in 2-4 (mainly to dim the 488). Serial 10900024, bus address 0.
-# A second slider is in the light path but not wired up yet; it can share this board
-# once it has its own bus address.
+# Thorlabs ELL9 4-position slider in the excitation path, serial 10900024. Only the
+# empty position passes every laser: position 1 is a clean-up filter for 546 nm.
 [devices.excitation_slider]
 driver = "thorlabs.ell9"
 role = "Excitation slider"
 port = { usb_serial = "DM00H3QTA" }    # FTDI, COM18
-settings = { address = "0", num_positions = 4, position_names = ["Clean-up filter", "ND A (TODO)", "ND B (TODO)", "ND C (TODO)"] }
+settings = { address = "0", num_positions = 4, position_names = ["546 clean-up", "Empty", "ND NE30A-A", "ND NE20A-A"] }
+
+# Thorlabs ELL6 2-position slider: dichroic + emission filter sets. NOT CONNECTED YET;
+# it will get its own interface board and USB port (TODO port).
+#   1: Chroma ZT543rdc-UF1 + ET560lp   2: Chroma ZET405/488/561/647rpc + ZT405/488/561/647m
+[devices.detection_slider]
+driver = "thorlabs.ell6"
+role = "Dichroic slider"
+settings = { address = "0", num_positions = 2, position_names = ["546 set", "Quad-band set"] }
 
 [devices.disk]
 driver = "crestoptics.sdccb.disk"
 role = "Spinning disk position"
 controller = "disk_box"
+settings = { num_positions = 3, position_names = ["Disk out", "Disk 1", "Disk 2"] }   # box values 0, 1, 2
 
 [devices.disk_motor]
 driver = "crestoptics.sdccb.motor"
 role = "Spinning disk motor"
-controller = "disk_box"
-
-[devices.dichroic]
-driver = "crestoptics.sdccb.dichroic"
-role = "Dichroic"
-controller = "disk_box"
-
-[devices.disk_filter]
-driver = "crestoptics.sdccb.filter"
-role = "Disk emission filter"
 controller = "disk_box"
 
 [devices.objective]
@@ -175,10 +172,18 @@ modulator = "aotf_642"
 # ---------------------------------------------------------------- channel presets
 # EXAMPLES to confirm with Edward: which emission filter goes with each line, disk/dichroic
 # position names, usual powers. Users can edit their own copies in the GUI.
+[channels."546"]                  # the rig's main channel; filter wheel position TODO
+line = "546"
+percent = 10
+positions = { excitation_slider = "546 clean-up", detection_slider = "546 set" }
+switches = { disk_motor = true }
+camera = "camera"
+exposure_s = 0.1
+
 [channels."642 DNA-PAINT"]
 line = "642"
 percent = 50
-positions = { filter_wheel = "Light Red (600/40)" }
+positions = { filter_wheel = "Light Red (600/40)", excitation_slider = "Empty", detection_slider = "Quad-band set" }
 switches = { disk_motor = true }
 camera = "camera"
 exposure_s = 0.1
@@ -186,7 +191,7 @@ exposure_s = 0.1
 [channels."560"]
 line = "560"
 percent = 30
-positions = { filter_wheel = "Orange (590/50)" }
+positions = { filter_wheel = "Orange (590/50)", excitation_slider = "Empty", detection_slider = "Quad-band set" }
 switches = { disk_motor = true }
 camera = "camera"
 exposure_s = 0.1
@@ -194,7 +199,7 @@ exposure_s = 0.1
 [channels."488"]
 line = "488"
 power_mw = 10
-positions = { filter_wheel = "GFP (525/50)" }
+positions = { filter_wheel = "GFP (525/50)", excitation_slider = "Empty", detection_slider = "Quad-band set" }
 switches = { disk_motor = true }
 camera = "camera"
 exposure_s = 0.1

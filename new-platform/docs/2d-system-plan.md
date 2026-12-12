@@ -70,14 +70,33 @@ While a run is in progress the server refuses commands that change hardware (mov
 5. **Drift correction** redesign (with Edward), as a pluggable step on the drift camera.
 6. Alerts (email/Slack) on run failure.
 
+## The rig, as the devices report it (12 Dec 2026)
+
+Read with `tools/probe_2d.py`, which only sends queries. Rerun it whenever something changes.
+
+| Device | Link | Identity | Notes for the driver |
+|---|---|---|---|
+| OBIS 405 | COM19 | M180202007 | 100 mW rated; modulation source `ANALOG` |
+| OBIS 488 | COM6 | M171220006 | 150 mW rated, 1 mW minimum; modulation source `MIXED` |
+| MPB 546 | COM9 | 2RU-1812-5784 | set point 99.9-1100 mW, limited to 1000 |
+| MPB 560 | COM11 | 2RU-1812-5792 | set point 199.9-2100 mW, limited to 1000 |
+| MPB 642 | COM8 | 2RU-1811-5773 | set point 199.9-2200 mW, limited to 1000 |
+| AOTF | USB | 14FBD7C60600006B | needs the 64-bit DLL in `Developer/AotfLibrary/Dll` |
+| XY stage (Tango) | COM15 | 151713236 | loses its position at power-off; reported 0,0 with default limits |
+| Z stage | USB | 3199 | axis 3, range 304.655 um |
+| Filter wheel | COM17 | - | 6 positions, 115200 baud, commands end in CR |
+| Disk box | COM16 | Crest driver 1.0.0 | 115200 baud (not 9600); disk slider `D0-2` and motor `N0/1` only, no dichroic or filter wheel |
+| ELL9 slider | COM18 | 10900024 | 9600 baud; positions 0/31/62/93 mm |
+| IDS camera | USB | 4102764580 | UI-154xLE-M, camera id 4 |
+
+**Both OBIS lasers come up with emission enabled** (`SOUR:AM:STAT? = ON`) and follow an analog input. The driver must
+switch emission off as soon as it connects, and set the power mode itself.
+
+The overview camera has been taken off the rig. The Orca and the IX83 have not been queried yet.
+
 ## To confirm on the rig
 
-- Seen by Windows with the rig on (12 Dec): both OBIS, all three MPB lasers, AOTF, Tango XY stage, MCL Z stage,
-  filter wheel, disk box, ELL9 slider, IX83 FireWire interface, one IDS camera. **Only one of the two IDS cameras
-  shows up.** The Orca is on Camera Link (FireBird), so Windows can't show whether it is on.
-- The OBIS and MPB lasers have **no USB serial number**, so "find by USB serial" doesn't work for them. Their
-  drivers must ask each laser for its wavelength or serial number and refuse to run on a mismatch.
-- ELL9: 9600 8N1, bus address 0, positions 0/31/62/93 mm (read from Thorlabs' ELLO log, not yet tested by us).
-- Laser maximum powers, and the number of filter-wheel positions (FW102C = 6; the LabVIEW list has 10 names).
+- ND filters: NE30A-A and NE20A-A were described as OD 0.3 and 0.2; Thorlabs lists them as OD 3.0 and 2.0.
+- Which filter-wheel position goes with 546 nm, the AOTF levels, and the disk position normally used.
 - `C:\ProgramData\LabImageCatalog\instrument.json` and the user files don't exist on this PC yet; the server
-  refuses to acquire without them (use `--dev-identity` until then).
+  refuses to acquire without them (use `--dev-identity` until then). Needs the image folder and instrument code.

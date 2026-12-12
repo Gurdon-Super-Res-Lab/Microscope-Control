@@ -23,7 +23,7 @@ def test_unknown_key_fails_at_load():
 
 def test_channels_share_controller_actor(hw):
     assert hw["aotf_642"]._actor is hw["aotf_560"]._actor
-    assert hw["disk"]._actor is hw["dichroic"]._actor
+    assert hw["disk"]._actor is hw["disk_motor"]._actor
     assert hw["laser_405"]._actor is not hw["laser_488"]._actor
 
 
