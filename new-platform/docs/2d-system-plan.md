@@ -134,11 +134,21 @@ The OBIS lasers reported emission off once their keys were off.
 Orca as found with HCImage closed (`tools/probe_orca.py`): cooler OFF, sensor 33 C, defect correction ON. The lab standard
 needs defect correction OFF. The driver must set both and wait for the cooler before an experiment.
 
-The overview camera has been taken off the rig. The IX83 has not been queried yet.
+The overview camera has been taken off the rig. 
+**IX83** (queried 12 Dec, no login needed: the touch panel answers queries in local mode). Units: IX3-TPC, IX3, IX83F,
+U-MCZ, IX3-RFACA.2. Objective position 3, focus 0 um (bottom), near limit 10500 um for all six objectives, mirror turret
+2 (`MU2`) at position 4, left port `BIL 1`; `MU1` and the right port `BIR` are not fitted. No ZDC. `FL?` got no answer.
+Moving anything does need a login (`L 1,0`, then `OPE 0`).
+
+Olympus's `msl_pm.dll` found no microscope when loaded from Python, but did from a small program with `gtlib.config` in
+the same folder. So the driver needs a helper program. **The one I compiled on this PC was removed by the antivirus
+(Trellix) within a minute, as "Known Malicious".** Do not rebuild it here until IT has allowed it, or use Edward's
+existing `IX83NetworkControl.exe`.
 
 ## To confirm on the rig
 
 - The AOTF levels used with 546 nm. (Filter wheel 4, "SF 569/25", and the large spiral are the usual positions.)
-- Data goes on the E drive in the lab layout; proposed root `E:\ImageData`, not created yet.
+- Data root agreed with Edward: `E:\ImageData`. It still has to be entered in `instrument.json`.
+- The ELL6 (USB serial DM00GKWZA) was given COM6, which the OBIS 488 already uses; being renumbered to COM20.
 - `C:\ProgramData\LabImageCatalog\instrument.json` and the user files don't exist on this PC yet; the server
   refuses to acquire without them (use `--dev-identity` until then). Needs the image folder and instrument code.

@@ -124,12 +124,13 @@ role = "Excitation slider"
 port = { usb_serial = "DM00H3QTA" }    # FTDI, COM18
 settings = { address = "0", expected_serial = "10900024", num_positions = 4, position_names = ["546 clean-up", "Empty", "ND OD3 (NE30A-A)", "ND OD2 (NE20A-A)"] }
 
-# Thorlabs ELL6 2-position slider: dichroic + emission filter sets. NOT CONNECTED YET;
-# it will get its own interface board and USB port (TODO port).
+# Thorlabs ELL6 2-position slider: dichroic + emission filter sets. on its own interface
+# board. Not tested yet: waiting for its COM number clash with the 488 laser to be fixed.
 #   1: Chroma ZT543rdc-UF1 + ET560lp   2: Chroma ZET405/488/561/647rpc + ZT405/488/561/647m
 [devices.detection_slider]
 driver = "thorlabs.ell6"
 role = "Dichroic slider"
+port = { usb_serial = "DM00GKWZA" }    # FTDI
 settings = { address = "0", num_positions = 2, position_names = ["546 set", "Quad-band set"] }
 
 [devices.disk]
