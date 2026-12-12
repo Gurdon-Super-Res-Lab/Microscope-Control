@@ -10,7 +10,14 @@ _REAL: dict[str, type[Device]] = {}
 _SIM: dict[str, type[Device]] = {}
 #: driver name -> module that registers the real class (imported lazily, so a missing
 #: vendor SDK only matters on PCs that use that device).
-_REAL_MODULES: dict[str, str] = {}
+_REAL_MODULES: dict[str, str] = {
+    "thorlabs.fw102c": "microscope_core.drivers.thorlabs_fw102c",
+    "thorlabs.ell6": "microscope_core.drivers.thorlabs_elliptec",
+    "thorlabs.ell9": "microscope_core.drivers.thorlabs_elliptec",
+    "crestoptics.sdccb": "microscope_core.drivers.crestoptics_sdccb",
+    "crestoptics.sdccb.disk": "microscope_core.drivers.crestoptics_sdccb",
+    "crestoptics.sdccb.motor": "microscope_core.drivers.crestoptics_sdccb",
+}
 
 
 def register(name: str, cls: type[Device], simulated: bool = False) -> None:

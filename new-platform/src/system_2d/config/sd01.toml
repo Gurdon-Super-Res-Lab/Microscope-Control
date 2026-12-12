@@ -119,7 +119,7 @@ settings = { num_positions = 6, position_names = ["GFP (525/50)", "Orange (590/5
 driver = "thorlabs.ell9"
 role = "Excitation slider"
 port = { usb_serial = "DM00H3QTA" }    # FTDI, COM18
-settings = { address = "0", num_positions = 4, position_names = ["546 clean-up", "Empty", "ND NE30A-A", "ND NE20A-A"] }
+settings = { address = "0", expected_serial = "10900024", num_positions = 4, position_names = ["546 clean-up", "Empty", "ND NE30A-A", "ND NE20A-A"] }
 
 # Thorlabs ELL6 2-position slider: dichroic + emission filter sets. NOT CONNECTED YET;
 # it will get its own interface board and USB port (TODO port).

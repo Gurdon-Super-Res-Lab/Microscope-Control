@@ -70,6 +70,16 @@ While a run is in progress the server refuses commands that change hardware (mov
 5. **Drift correction** redesign (with Edward), as a pluggable step on the drift camera.
 6. Alerts (email/Slack) on run failure.
 
+## Native drivers
+
+| Driver | Module | State |
+|---|---|---|
+| Filter wheel (FW102C) | `drivers/thorlabs_fw102c.py` | reads the real device; moves not tested on the rig yet |
+| Sliders (ELL9, ELL6) | `drivers/thorlabs_elliptec.py` | ELL9 reads the real device, moves not tested yet; ELL6 not connected |
+| Disk box (position, motor) | `drivers/crestoptics_sdccb.py` | reads the real device; moves not tested on the rig yet |
+
+A port error closes the port and the next call reopens it, so an unplugged cable doesn't need a restart.
+
 ## The rig, as the devices report it (12 Dec 2026)
 
 Read with `tools/probe_2d.py`, which only sends queries. Rerun it whenever something changes.
