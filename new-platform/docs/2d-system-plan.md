@@ -72,8 +72,12 @@ While a run is in progress the server refuses commands that change hardware (mov
 
 ## To confirm on the rig
 
-- USB serial numbers of the lasers, filter wheel and stage (only the disk box, FTDI `AL03NHP5A`, was plugged in on
-  11 Dec; the rest still use the old COM numbers in `sd01.toml`).
+- Seen by Windows with the rig on (12 Dec): both OBIS, all three MPB lasers, AOTF, Tango XY stage, MCL Z stage,
+  filter wheel, disk box, ELL9 slider, IX83 FireWire interface, one IDS camera. **Only one of the two IDS cameras
+  shows up.** The Orca is on Camera Link (FireBird), so Windows can't show whether it is on.
+- The OBIS and MPB lasers have **no USB serial number**, so "find by USB serial" doesn't work for them. Their
+  drivers must ask each laser for its wavelength or serial number and refuse to run on a mismatch.
+- ELL9: 9600 8N1, bus address 0, positions 0/31/62/93 mm (read from Thorlabs' ELLO log, not yet tested by us).
 - Laser maximum powers, and the number of filter-wheel positions (FW102C = 6; the LabVIEW list has 10 names).
 - `C:\ProgramData\LabImageCatalog\instrument.json` and the user files don't exist on this PC yet; the server
   refuses to acquire without them (use `--dev-identity` until then).

@@ -318,6 +318,7 @@ _TWINS: dict[str, type] = {
     "crestoptics.sdccb": SimController, "olympus.ix83": SimController,
     "sim.modulator_channel": SimModulatorChannel, "gh.octal_aotf.channel": SimModulatorChannel,
     "sim.positions": SimPositions, "thorlabs.fw102c": SimPositions,
+    "thorlabs.ell9": SimPositions,
     "crestoptics.sdccb.disk": SimPositions, "crestoptics.sdccb.dichroic": SimPositions,
     "crestoptics.sdccb.filter": SimPositions, "olympus.ix83.objective": SimPositions,
     "olympus.ix83.port": SimPositions,

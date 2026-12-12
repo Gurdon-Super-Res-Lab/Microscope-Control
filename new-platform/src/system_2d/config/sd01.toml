@@ -2,9 +2,11 @@
 # Translated from the LabVIEW config "DNA Paint" (Line Scanning SMS.txt). Line-scanning
 # hardware (DAQmx AO ramp) is decommissioned and left out.
 #
-# TO CONFIRM on the rig (marked "TODO"): USB serial numbers for every serial device
-# (only the spinning-disk box was plugged in on 11 Dec), laser max powers, and the
-# number of filter-wheel positions.
+# Ports checked with the rig powered on, 12 Dec 2026. The OBIS and MPB lasers expose no
+# USB serial number (and the three MPB lasers look identical to Windows), so their COM
+# numbers stay for now: the drivers must confirm each laser's wavelength/serial by
+# asking it, and refuse on a mismatch. TO CONFIRM (marked "TODO"): laser max powers,
+# number of filter-wheel positions, slider ND values.
 
 [system]
 name = "sd01"
@@ -45,7 +47,7 @@ settings = { index = 3, sensor_pixels = [1280, 1024] }
 [devices.xy]
 driver = "marzhauser.tango"
 role = "Sample XY"
-port = { port = "COM15" }          # TODO usb_serial
+port = { port = "COM15" }          # Tango USB controller, Windows device ID MW_02818
 
 [devices.z]
 driver = "mcl.madlib"
@@ -61,31 +63,31 @@ controller = "ix83"
 [devices.laser_405]
 driver = "coherent.obis"
 role = "405 nm Excitation"
-port = { port = "COM19" }          # TODO usb_serial
+port = { port = "COM19" }          # no USB serial; confirm identity by query
 settings = { wavelength_nm = 405, max_power_mw = 100 }   # TODO max power
 
 [devices.laser_488]
 driver = "coherent.obis"
 role = "488 nm Excitation"
-port = { port = "COM6" }           # TODO usb_serial
+port = { port = "COM6" }           # no USB serial; confirm identity by query
 settings = { wavelength_nm = 488, max_power_mw = 150 }   # TODO max power
 
 [devices.laser_546]
 driver = "mpb.vfl"
 role = "546 nm Excitation"
-port = { port = "COM9" }           # TODO usb_serial
+port = { port = "COM9" }           # no USB serial; confirm identity by query
 settings = { wavelength_nm = 546, max_power_mw = 1000 }  # TODO max power
 
 [devices.laser_560]
 driver = "mpb.vfl"
 role = "560 nm Excitation"
-port = { port = "COM11" }          # TODO usb_serial
+port = { port = "COM11" }          # no USB serial; confirm identity by query
 settings = { wavelength_nm = 560, max_power_mw = 1000 }  # TODO max power
 
 [devices.laser_642]
 driver = "mpb.vfl"
 role = "642 nm Excitation"
-port = { port = "COM8" }           # TODO usb_serial
+port = { port = "COM8" }           # no USB serial; confirm identity by query
 settings = { wavelength_nm = 642, max_power_mw = 1000 }  # TODO max power
 
 # AOTF channels (from AOTF Config.json)
@@ -108,8 +110,18 @@ settings = { channel = 2, wavelength_nm = 546, frequency_mhz = 105.6473, max_pow
 [devices.filter_wheel]
 driver = "thorlabs.fw102c"
 role = "Emission filter wheel"
-port = { port = "COM17" }          # TODO usb_serial
+port = { usb_serial = "TP01366514" }   # FTDI, was COM17
 settings = { num_positions = 6, position_names = ["GFP (525/50)", "Orange (590/50)", "Light Red (600/40)", "SF 569/25", "SF 577/25", "Empty"] }
+
+# Thorlabs ELL9 4-position slider in the excitation path: laser clean-up filter in
+# position 1, ND filters in 2-4 (mainly to dim the 488). Serial 10900024, bus address 0.
+# A second slider is in the light path but not wired up yet; it can share this board
+# once it has its own bus address.
+[devices.excitation_slider]
+driver = "thorlabs.ell9"
+role = "Excitation slider"
+port = { usb_serial = "DM00H3QTA" }    # FTDI, COM18
+settings = { address = "0", num_positions = 4, position_names = ["Clean-up filter", "ND A (TODO)", "ND B (TODO)", "ND C (TODO)"] }
 
 [devices.disk]
 driver = "crestoptics.sdccb.disk"
