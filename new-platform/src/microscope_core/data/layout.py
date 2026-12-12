@@ -70,7 +70,7 @@ def load_instrument(path: str | Path) -> dict[str, Any]:
     path = Path(path)
     if not path.exists():
         raise LayoutError(f"instrument config {path} missing: refusing to acquire")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(path.read_text(encoding="utf-8-sig"))  # hand-edited: may carry a BOM
     for key in ("id", "code", "name", "data_root"):
         if not data.get(key):
             raise LayoutError(f"{path}: {key!r} missing: refusing to acquire")
@@ -82,9 +82,14 @@ def load_active_user(catalog_dir: str | Path) -> dict[str, Any]:
     path = Path(catalog_dir) / "active_user.json"
     if not path.exists():
         raise LayoutError("nobody is logged in: refusing to acquire")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    # Written by the login window (ImageDBviewer sample_entry/users.py, set_active_user):
+    # {"user": {"id", "code", "name"}, "lab_group": ..., "logged_in_at": ...}
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    user = data.get("user") if isinstance(data, dict) else None
+    if not isinstance(user, dict):
+        raise LayoutError(f"{path}: no 'user' entry: refusing to acquire")
     for key in ("id", "code", "name"):
-        if not data.get(key):
+        if not user.get(key):
             raise LayoutError(f"{path}: {key!r} missing: refusing to acquire")
-    check_code(data["code"], "user code")
-    return {"id": data["id"], "code": data["code"], "name": data["name"]}
+    check_code(user["code"], "user code")
+    return {"id": user["id"], "code": user["code"], "name": user["name"]}

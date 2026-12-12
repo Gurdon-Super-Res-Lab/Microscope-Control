@@ -76,5 +76,4 @@ While a run is in progress the server refuses commands that change hardware (mov
   11 Dec; the rest still use the old COM numbers in `sd01.toml`).
 - Laser maximum powers, and the number of filter-wheel positions (FW102C = 6; the LabVIEW list has 10 names).
 - `C:\ProgramData\LabImageCatalog\instrument.json` and the user files don't exist on this PC yet; the server
-  refuses to acquire without them (use `--dev-identity` until then). The format of `active_user.json` is assumed
-  to carry `id`, `code` and `name`; to check against ImageDBviewer `sample_entry/users.py`.
+  refuses to acquire without them (use `--dev-identity` until then).
