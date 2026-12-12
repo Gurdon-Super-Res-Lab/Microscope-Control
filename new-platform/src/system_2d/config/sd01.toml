@@ -36,7 +36,7 @@ settings = { helper_exe = 'C:\Users\George Sirinakis\Documents\IX83NetworkContro
 [devices.camera]
 driver = "hamamatsu.dcam"
 role = "Primary"
-settings = { index = 0, sensor_pixels = [2048, 2048] }
+settings = { index = 0, expected_serial = "S/N: 301573", sensor_pixels = [2048, 2048] }
 
 [devices.drift_camera]
 driver = "ids.ueye"
@@ -119,7 +119,7 @@ settings = { num_positions = 6, position_names = ["GFP (525/50)", "Orange (590/5
 driver = "thorlabs.ell9"
 role = "Excitation slider"
 port = { usb_serial = "DM00H3QTA" }    # FTDI, COM18
-settings = { address = "0", expected_serial = "10900024", num_positions = 4, position_names = ["546 clean-up", "Empty", "ND NE30A-A", "ND NE20A-A"] }
+settings = { address = "0", expected_serial = "10900024", num_positions = 4, position_names = ["546 clean-up", "Empty", "ND OD3 (NE30A-A)", "ND OD2 (NE20A-A)"] }
 
 # Thorlabs ELL6 2-position slider: dichroic + emission filter sets. NOT CONNECTED YET;
 # it will get its own interface board and USB port (TODO port).
@@ -133,7 +133,7 @@ settings = { address = "0", num_positions = 2, position_names = ["546 set", "Qua
 driver = "crestoptics.sdccb.disk"
 role = "Spinning disk position"
 controller = "disk_box"
-settings = { num_positions = 3, position_names = ["Disk out", "Disk 1", "Disk 2"] }   # box values 0, 1, 2
+settings = { num_positions = 3, position_names = ["Wide field (disk out)", "Large spiral", "Small spiral"] }   # box values 0, 1, 2; Large spiral is the one normally used
 
 [devices.disk_motor]
 driver = "crestoptics.sdccb.motor"
@@ -172,10 +172,10 @@ modulator = "aotf_642"
 # ---------------------------------------------------------------- channel presets
 # EXAMPLES to confirm with Edward: which emission filter goes with each line, disk/dichroic
 # position names, usual powers. Users can edit their own copies in the GUI.
-[channels."546"]                  # the rig's main channel; filter wheel position TODO
+[channels."546"]                  # the rig's main channel
 line = "546"
 percent = 10
-positions = { excitation_slider = "546 clean-up", detection_slider = "546 set" }
+positions = { filter_wheel = "SF 569/25", disk = "Large spiral", excitation_slider = "546 clean-up", detection_slider = "546 set" }
 switches = { disk_motor = true }
 camera = "camera"
 exposure_s = 0.1

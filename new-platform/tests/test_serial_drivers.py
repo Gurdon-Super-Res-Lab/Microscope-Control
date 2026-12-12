@@ -124,6 +124,27 @@ class Box:
         return cmd
 
 
+def test_ell9_homes_once_after_sensor_error():
+    class Sticky(Slider9):
+        def __init__(self, curable):
+            super().__init__()
+            self.bad, self.curable = True, curable
+
+        def __call__(self, cmd):
+            if cmd == b"0ho0":
+                self.bad, self.raw = not self.curable, 0
+                return b"0PO00000000\r\n"
+            if cmd.startswith(b"0ma") and self.bad:
+                return b"0GS0A\r\n"
+            return super().__call__(cmd)
+    s, port = make("thorlabs.ell9", Sticky(True))
+    assert s.set_position(3) == 3 and port.sent.count(b"0ho0") == 1
+    s, port = make("thorlabs.ell9", Sticky(False))
+    with pytest.raises(DeviceError, match="sensor error"):
+        s.set_position(3)
+    assert port.sent.count(b"0ho0") == 1
+
+
 def test_disk_box():
     box, _ = make("crestoptics.sdccb", Box())
     box.connect()

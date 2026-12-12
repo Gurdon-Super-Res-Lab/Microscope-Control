@@ -51,9 +51,10 @@ def check_channel(hw: Any, name: str, ch: Channel) -> None:
 
 def apply_channel(hw: Any, ch: Channel) -> None:
     try:
-        for line_name, line in hw.lines.items():
-            if line_name != ch.line:
-                line.turn_off()
+        # Every line, including the one wanted next: moving an ND filter, clean-up filter
+        # or dichroic with light on could hit the sample or camera with full power.
+        for line in hw.lines.values():
+            line.turn_off()
         for dev, on in ch.switches.items():
             hw[dev].set_on(on)
         for dev, pos in ch.positions.items():

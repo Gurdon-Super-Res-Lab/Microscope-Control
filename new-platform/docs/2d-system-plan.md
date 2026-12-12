@@ -74,11 +74,23 @@ While a run is in progress the server refuses commands that change hardware (mov
 
 | Driver | Module | State |
 |---|---|---|
-| Filter wheel (FW102C) | `drivers/thorlabs_fw102c.py` | reads the real device; moves not tested on the rig yet |
-| Sliders (ELL9, ELL6) | `drivers/thorlabs_elliptec.py` | ELL9 reads the real device, moves not tested yet; ELL6 not connected |
-| Disk box (position, motor) | `drivers/crestoptics_sdccb.py` | reads the real device; moves not tested on the rig yet |
+| Filter wheel (FW102C) | `drivers/thorlabs_fw102c.py` | all 6 positions tested on the rig, about 1.4 s per step |
+| Sliders (ELL9, ELL6) | `drivers/thorlabs_elliptec.py` | ELL9: all 4 positions tested on the rig, under 1 s; ELL6 has its interface board but no USB yet |
+| Disk box (position, motor) | `drivers/crestoptics_sdccb.py` | all 3 positions and motor on/off tested on the rig, up to 2.6 s |
 
 A port error closes the port and the next call reopens it, so an unplugged cable doesn't need a restart.
+
+`tools/move_test_2d.py` repeats the movement test. It moves hardware: laser keys off first.
+
+**ELL9 sensor error.** The first move on 12 Dec failed with "sensor error". The Thorlabs app's logs on this PC show the
+same error in 27 of 1022 commands since 2023, often repeating until the slider was homed or reconnected. The driver now
+clears the old error, and on a sensor error homes and retries once. Two full passes since then worked without needing it,
+so the recovery itself has only been tested against a fake. If it becomes frequent, suspect the slider or its cable.
+
+**Disk box protocol** is in `Documents\Crest Optics` (custom box: disk and motor only). `phD<rpm>` sets the speed (max 15000).
+Never send `pSP...` or `GW`: they change the saved pattern positions.
+
+**Changing channel** now turns every laser line off before any filter, slider or disk moves.
 
 ## The rig, as the devices report it (12 Dec 2026)
 
@@ -97,16 +109,22 @@ Read with `tools/probe_2d.py`, which only sends queries. Rerun it whenever somet
 | Filter wheel | COM17 | - | 6 positions, 115200 baud, commands end in CR |
 | Disk box | COM16 | Crest driver 1.0.0 | 115200 baud (not 9600); disk slider `D0-2` and motor `N0/1` only, no dichroic or filter wheel |
 | ELL9 slider | COM18 | 10900024 | 9600 baud; positions 0/31/62/93 mm |
+| Orca | CameraLink | S/N: 301573 | C13440-20C, firmware 4.20.B, 2048 x 2048; see below |
 | IDS camera | USB | 4102764580 | UI-154xLE-M, camera id 4 |
 
 **Both OBIS lasers come up with emission enabled** (`SOUR:AM:STAT? = ON`) and follow an analog input. The driver must
 switch emission off as soon as it connects, and set the power mode itself.
 
-The overview camera has been taken off the rig. The Orca and the IX83 have not been queried yet.
+The OBIS lasers reported emission off once their keys were off.
+
+Orca as found with HCImage closed (`tools/probe_orca.py`): cooler OFF, sensor 33 C, defect correction ON. The lab standard
+needs defect correction OFF. The driver must set both and wait for the cooler before an experiment.
+
+The overview camera has been taken off the rig. The IX83 has not been queried yet.
 
 ## To confirm on the rig
 
-- ND filters: NE30A-A and NE20A-A were described as OD 0.3 and 0.2; Thorlabs lists them as OD 3.0 and 2.0.
-- Which filter-wheel position goes with 546 nm, the AOTF levels, and the disk position normally used.
+- The AOTF levels used with 546 nm. (Filter wheel 4, "SF 569/25", and the large spiral are the usual positions.)
+- Data goes on the E drive in the lab layout; proposed root `E:\ImageData`, not created yet.
 - `C:\ProgramData\LabImageCatalog\instrument.json` and the user files don't exist on this PC yet; the server
   refuses to acquire without them (use `--dev-identity` until then). Needs the image folder and instrument code.

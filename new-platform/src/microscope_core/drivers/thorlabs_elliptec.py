@@ -7,6 +7,7 @@ Follows Thorlabs' own ELLO source: an ELL9 is sent to 32 x index and reports bac
 """
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, ClassVar
 
@@ -19,8 +20,15 @@ STATUS = {1: "communication time-out", 2: "mechanical time-out", 3: "command not
           7: "initialising error", 8: "thermal error", 9: "busy", 10: "sensor error",
           11: "motor error", 12: "out of range", 13: "over current", 14: "general error"}
 BUSY = 9
+SENSOR_ERROR = 10
 MOVE_TIMEOUT_S = 6.0
 PITCH = 31  # reported counts between neighbouring positions
+
+log = logging.getLogger(__name__)
+
+
+class SensorError(DeviceError):
+    pass
 
 
 class _Slider(PositionDevice):
@@ -96,24 +104,47 @@ class _Slider(PositionDevice):
     def set_position(self, position: int) -> int:
         if not 1 <= position <= self.positions:
             raise DeviceError(f"{self.name}: position {position} outside 1..{self.positions}")
+        self._clear_old_error()
         if self.get_position() == position:
             return position
+        try:
+            self._move(self._move_command(position))
+        except SensorError as exc:
+            # Seen in 27 of about 1000 logged moves on the 2D rig since 2023, and it then
+            # repeats for every move. Homing cleared it each time it was tried.
+            log.warning("%s: %s; homing and trying once more", self.name, exc)
+            self._move("ho0")
+            self._move(self._move_command(position))
+        at = self.get_position()
+        if at != position:
+            raise DeviceError(f"{self.name}: asked for position {position}, at {at}")
+        return at
+
+    def home(self) -> int:
+        """Re-find the zero position (slider ends up in position 1)."""
+        self._clear_old_error()
+        self._move("ho0")
+        return self.get_position()
+
+    def _clear_old_error(self) -> None:
+        """The slider keeps its last error until it is read once."""
+        self._ask("gs")
+
+    def _move(self, command: str) -> None:
         end = time.monotonic() + MOVE_TIMEOUT_S
-        code, data = self._ask(self._move_command(position), MOVE_TIMEOUT_S)
-        while code == "GS":                      # "busy" (or a fault) instead of the position
+        code, data = self._ask(command, MOVE_TIMEOUT_S)
+        while code == "GS":                      # a status instead of the position
             value = int(data, 16)
-            if value not in (0, BUSY):
+            if value == 0:
+                return
+            if value == SENSOR_ERROR:
+                raise SensorError(f"{self.name}: move failed: {STATUS[value]}")
+            if value != BUSY:
                 raise DeviceError(f"{self.name}: move failed: {STATUS.get(value, value)}")
             if time.monotonic() > end:
                 raise DeviceError(f"{self.name}: still moving after {MOVE_TIMEOUT_S} s")
             time.sleep(0.05)
             code, data = self._ask("gs")
-            if code == "GS" and int(data, 16) == 0:
-                break
-        at = self.get_position()
-        if at != position:
-            raise DeviceError(f"{self.name}: asked for position {position}, at {at}")
-        return at
 
 
 class ELL9(_Slider):
